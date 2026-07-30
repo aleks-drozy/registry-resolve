@@ -33,6 +33,43 @@ from registry_resolve.link.splink_model import (
 )
 
 
+class TestNullLevelsExcludedFromTraining:
+    """Every comparison that can receive nulls must mark its null bucket
+
+    with is_null_level=True, so Splink excludes it from m/u probability
+    training instead of biasing the learned weights on it -- especially
+    important here since procurement has no address at all.
+    """
+
+    @staticmethod
+    def _comparisons(settings):
+        return settings.get_settings("duckdb").as_dict()["comparisons"]
+
+    def test_cro_charities_settings_null_level_on_every_comparison(self):
+        pytest.importorskip("duckdb")
+        comparisons = self._comparisons(build_settings_cro_charities())
+        assert len(comparisons) > 0
+        for comp in comparisons:
+            null_levels = [
+                lvl for lvl in comp["comparison_levels"] if lvl.get("is_null_level")
+            ]
+            assert len(null_levels) >= 1, (
+                f"comparison {comp['output_column_name']!r} has no is_null_level=True level"
+            )
+
+    def test_procurement_settings_null_level_on_every_comparison(self):
+        pytest.importorskip("duckdb")
+        comparisons = self._comparisons(build_settings_procurement())
+        assert len(comparisons) > 0
+        for comp in comparisons:
+            null_levels = [
+                lvl for lvl in comp["comparison_levels"] if lvl.get("is_null_level")
+            ]
+            assert len(null_levels) >= 1, (
+                f"comparison {comp['output_column_name']!r} has no is_null_level=True level"
+            )
+
+
 def _prep(df: pd.DataFrame) -> pd.DataFrame:
     df = add_name_prefix(df)
     df = add_rarest_token(df)

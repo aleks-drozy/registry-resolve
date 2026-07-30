@@ -123,7 +123,7 @@ def _eircode_comparison() -> CustomComparison:
             CustomLevel(
                 "eircode_l is null or eircode_r is null",
                 label_for_charts="null",
-            ),
+            ).configure(is_null_level=True),
             CustomLevel("eircode_l = eircode_r", label_for_charts="exact match"),
             CustomLevel(
                 "eircode_routing_key_l = eircode_routing_key_r",
@@ -149,7 +149,7 @@ def _temporal_plausibility_comparison() -> CustomComparison:
             CustomLevel(
                 "award_date_l is null or company_reg_date_r is null",
                 label_for_charts="null / unknown dates",
-            ),
+            ).configure(is_null_level=True),
             CustomLevel(
                 "award_date_l >= company_reg_date_r "
                 "and (comp_dissolved_date_r is null or award_date_l <= comp_dissolved_date_r)",

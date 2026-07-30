@@ -156,8 +156,12 @@ def candidate_pairs_for_rule(
     left_valid = left_df.copy()
     right_valid = right_df.copy()
     for kc in key_cols:
-        left_valid = left_valid[left_valid[kc].astype(str).str.len() > 0]
-        right_valid = right_valid[right_valid[kc].astype(str).str.len() > 0]
+        left_valid = left_valid[
+            left_valid[kc].notna() & (left_valid[kc].astype(str).str.strip().str.len() > 0)
+        ]
+        right_valid = right_valid[
+            right_valid[kc].notna() & (right_valid[kc].astype(str).str.strip().str.len() > 0)
+        ]
 
     merged = left_valid.merge(
         right_valid,

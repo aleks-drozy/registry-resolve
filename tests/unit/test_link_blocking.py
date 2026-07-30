@@ -106,6 +106,42 @@ class TestCandidatePairsForRule:
         assert (3, 30) not in set(zip(pairs["left_id"], pairs["right_id"]))
         assert (1, 10) in set(zip(pairs["left_id"], pairs["right_id"]))
 
+    def test_none_key_on_both_sides_yields_zero_candidate_pairs(self):
+        # None stringifies to "None" (4 chars) and would otherwise survive a
+        # naive str.len() > 0 filter, matching every null-key row on one side
+        # to every null-key row on the other -- a cartesian product. notna()
+        # must exclude these regardless of what str(None) looks like.
+        left = pd.DataFrame(
+            {
+                "left_id": [1, 2],
+                "eircode_routing_key": [None, None],
+            }
+        )
+        right = pd.DataFrame(
+            {
+                "right_id": [10, 20],
+                "eircode_routing_key": [None, None],
+            }
+        )
+        pairs = candidate_pairs_for_rule(left, right, "B4", "left_id", "right_id")
+        assert len(pairs) == 0
+
+    def test_nan_key_on_both_sides_yields_zero_candidate_pairs(self):
+        left = pd.DataFrame(
+            {
+                "left_id": [1, 2],
+                "eircode_routing_key": [float("nan"), float("nan")],
+            }
+        )
+        right = pd.DataFrame(
+            {
+                "right_id": [10, 20],
+                "eircode_routing_key": [float("nan"), float("nan")],
+            }
+        )
+        pairs = candidate_pairs_for_rule(left, right, "B4", "left_id", "right_id")
+        assert len(pairs) == 0
+
     def test_b6_is_union_of_b1_through_b5(self):
         left, right = _synthetic_frames()
         union_pairs = set(

@@ -118,7 +118,12 @@ class TestReliabilityDuplicates:
         assert n_dupes == max(1, round(len(sample) * 0.10))
         assert len(out) == len(sample) + n_dupes
         dup_rows = out[out["reliability_duplicate_of"].notna()]
-        assert dup_rows["pair_id"].str.endswith("-dup").all()
+        # Duplicate ids must NOT be recognisable by the labeller -- no "-dup"
+        # suffix or other visible marker; they live in the same pair_NNNN
+        # namespace as ordinary pairs and don't collide with an existing id.
+        assert not dup_rows["pair_id"].str.endswith("-dup").any()
+        assert dup_rows["pair_id"].str.match(r"^pair_\d{4}$").all()
+        assert not (set(dup_rows["pair_id"]) & set(sample["pair_id"]))
 
     def test_original_pair_ids_still_resolvable(self):
         df = _synthetic_candidate_pool(n=400, seed=7)
@@ -130,6 +135,36 @@ class TestReliabilityDuplicates:
         original_ids = set(sample["pair_id"])
         assert set(dup_rows["reliability_duplicate_of"]).issubset(original_ids)
 
+    def test_duplicate_pair_ids_indistinguishable_from_ordinary_ones(self):
+        # The whole point: a labeller looking at the queue must not be able
+        # to tell a reliability re-ask apart from an ordinary pair by its id
+        # alone (format must match, no marker column value leaking through).
+        df = _synthetic_candidate_pool(n=400, seed=7)
+        sample = stratified_sample(
+            df, stratum_sizes={"A": 5, "B": 5, "C": 5, "D": 5, "E": 5}, seed=42
+        )
+        out = add_reliability_duplicates(sample, frac=0.10, seed=1)
+        ordinary_format = sample["pair_id"].str.match(r"^pair_\d{4}$")
+        assert ordinary_format.all()
+        assert out["pair_id"].str.match(r"^pair_\d{4}$").all()
+
+    def test_reliability_duplicate_of_persisted_in_scores_view(self):
+        # The back-pointer must survive into the scores file so the kappa
+        # computation can map a duplicate's pair_id back to its original --
+        # it must never appear in the labeller-facing view.
+        df = _synthetic_candidate_pool(n=400, seed=7)
+        sample = stratified_sample(
+            df, stratum_sizes={"A": 5, "B": 5, "C": 5, "D": 5, "E": 5}, seed=42
+        )
+        out = add_reliability_duplicates(sample, frac=0.10, seed=1)
+        scores = build_scores_view(out)
+        labeller = build_labeller_facing_view(out)
+        assert "reliability_duplicate_of" in scores.columns
+        assert "reliability_duplicate_of" not in labeller.columns
+        dup_rows = out[out["reliability_duplicate_of"].notna()]
+        scores_dup_rows = scores[scores["pair_id"].isin(dup_rows["pair_id"])]
+        assert scores_dup_rows["reliability_duplicate_of"].notna().all()
+
 
 class TestBlindSplit:
     def test_labeller_view_excludes_score_columns(self):
@@ -138,6 +173,24 @@ class TestBlindSplit:
         assert "match_probability" not in view.columns
         assert "match_weight" not in view.columns
         assert "pair_id" in view.columns
+
+    def test_labeller_view_excludes_score_derived_deny_list(self):
+        # stratum and sample_weight are direct proxies for the model's
+        # match-probability band (e.g. stratum A = top decile of match
+        # weight) -- they must never reach the labeller, same as the raw
+        # score columns themselves.
+        SCORE_DERIVED_DENY_LIST = {
+            "match_probability",
+            "match_weight",
+            "stratum",
+            "sample_weight",
+        }
+        df = _synthetic_candidate_pool(n=400, seed=7)
+        sample = stratified_sample(
+            df, stratum_sizes={"A": 5, "B": 5, "C": 5, "D": 5, "E": 5}, seed=42
+        )
+        view = build_labeller_facing_view(sample)
+        assert not (SCORE_DERIVED_DENY_LIST & set(view.columns))
 
     def test_scores_view_has_score_and_pair_id_only(self):
         df = _synthetic_candidate_pool(n=400, seed=7)

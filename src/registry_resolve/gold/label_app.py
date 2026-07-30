@@ -8,11 +8,12 @@ build_labeller_facing_view). The model's match_probability / match_weight
 live in a separate ``candidate_scores.parquet`` and are never imported into
 this module, let alone shown, sorted by, or colour-coded on.
 
-Renders each pair side by side with field-level diff highlighting, supports
-keyboard shortcuts (1=match, 2=non_match, 3=unsure), a free-text note box,
-a progress bar, and resumes wherever a prior session left off by skipping
-pair_ids already present in gold_standard/labels.csv. Every submission is
-APPENDED to labels.csv — prior rows are never rewritten.
+Renders each pair side by side with field-level diff highlighting, buttons
+for the three labels (1: Match, 2: Non-match, 3: Unsure -- buttons only, no
+keyboard shortcuts are wired up), a free-text note box, a progress bar, and
+resumes wherever a prior session left off by skipping pair_ids already
+present in gold_standard/labels.csv. Every submission is APPENDED to
+labels.csv — prior rows are never rewritten.
 
 The pure logic (queueing, diffing, appending) is factored into functions
 with no Streamlit dependency so it can be unit tested without a running
@@ -42,8 +43,6 @@ LABELS_COLUMNS = [
 ]
 
 VALID_LABELS = {"match", "non_match", "unsure"}
-
-KEYBOARD_SHORTCUTS = {"1": "match", "2": "non_match", "3": "unsure"}
 
 DIFF_FIELD_PAIRS = [
     ("left_name_raw", "right_name_raw"),
@@ -189,7 +188,7 @@ def run_app() -> None:  # pragma: no cover
     row = queue.iloc[0]
     diffs = diff_fields(row)
 
-    st.subheader(f"Pair {row['pair_id']}  (stratum {row.get('stratum', '?')})")
+    st.subheader(f"Pair {row['pair_id']}")
     col_l, col_r = st.columns(2)
     for col, side, label_prefix in [(col_l, "left", "left"), (col_r, "right", "right")]:
         with col:

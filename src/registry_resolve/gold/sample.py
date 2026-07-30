@@ -24,6 +24,7 @@ score" is actually guaranteed rather than merely intended.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 
@@ -35,8 +36,6 @@ DEFAULT_STRATUM_SIZES = {"A": 60, "B": 100, "C": 60, "D": 60, "E": 20}
 
 LABELLER_FACING_COLUMNS = [
     "pair_id",
-    "stratum",
-    "sample_weight",
     "left_source",
     "left_id",
     "left_name_raw",
@@ -213,20 +212,46 @@ def stratified_sample(
     return sampled.drop(columns=["_row_id"])
 
 
+def _opaque_dup_pair_id(original_pair_id: str, seed: int, taken: set[str]) -> str:
+    """Derive a new id in the same ``pair_NNNN`` namespace, indistinguishable
+
+    from an ordinary pair id -- no ``-dup`` suffix or other recognisable
+    marker. Salted-hash derived, with a nonce bump on collision against
+    ``taken`` (ids already assigned within this sample).
+    """
+    nonce = 0
+    while True:
+        digest = hashlib.sha256(f"{original_pair_id}:{seed}:{nonce}".encode("utf-8")).hexdigest()
+        candidate = f"pair_{int(digest[:8], 16) % 10000:04d}"
+        if candidate not in taken:
+            return candidate
+        nonce += 1
+
+
 def add_reliability_duplicates(
     sampled_df: pd.DataFrame, frac: float = 0.10, seed: int = 20260730
 ) -> pd.DataFrame:
     """Plant a reseeded duplicate re-ask for a fraction of pairs (Cohen's kappa check).
 
-    Duplicate rows get a NEW pair_id (so the labeller cannot recognise them
-    by ID) but carry ``reliability_duplicate_of`` pointing back to the
-    original pair_id, and are shuffled into the queue rather than appended
-    at the end.
+    Duplicate rows get a NEW, opaque pair_id in the same ``pair_NNNN``
+    namespace as ordinary pairs (so the labeller cannot recognise them by ID
+    -- no ``-dup`` suffix or other visible marker) but carry
+    ``reliability_duplicate_of`` pointing back to the original pair_id, and
+    are shuffled into the queue rather than appended at the end. That
+    back-pointer must only ever reach the scores file
+    (``build_scores_view``), never the labeller-facing view.
     """
     n = max(1, int(round(len(sampled_df) * frac)))
     dupes = sampled_df.sample(n=n, random_state=seed).copy()
     dupes["reliability_duplicate_of"] = dupes["pair_id"]
-    dupes["pair_id"] = dupes["pair_id"].apply(lambda pid: f"{pid}-dup")
+
+    taken = set(sampled_df["pair_id"])
+    new_ids = []
+    for original_pid in dupes["pair_id"]:
+        new_id = _opaque_dup_pair_id(original_pid, seed, taken)
+        taken.add(new_id)
+        new_ids.append(new_id)
+    dupes["pair_id"] = new_ids
 
     sampled_df = sampled_df.copy()
     sampled_df["reliability_duplicate_of"] = None
@@ -263,11 +288,18 @@ def build_labeller_facing_view(sampled_df: pd.DataFrame) -> pd.DataFrame:
 def build_scores_view(
     sampled_df: pd.DataFrame, score_cols: list[str] | None = None
 ) -> pd.DataFrame:
-    """The scores file — joined back to labels on pair_id only AFTER labelling."""
+    """The scores file — joined back to labels on pair_id only AFTER labelling.
+
+    Also carries ``reliability_duplicate_of`` when present, so the kappa
+    computation can still map a reliability-duplicate pair_id back to its
+    original -- that back-pointer must never appear in the labeller-facing
+    view, only here.
+    """
     score_cols = score_cols or ["match_probability", "match_weight"]
-    cols = ["pair_id", "stratum", "sample_weight"] + [
-        c for c in score_cols if c in sampled_df.columns
-    ]
+    cols = ["pair_id", "stratum", "sample_weight"]
+    if "reliability_duplicate_of" in sampled_df.columns:
+        cols.append("reliability_duplicate_of")
+    cols += [c for c in score_cols if c in sampled_df.columns]
     return sampled_df[cols].copy()
 
 
