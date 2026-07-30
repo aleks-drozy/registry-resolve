@@ -6,7 +6,7 @@ automatically by anything in this repo or by any CI. Per this project's
 "no downloads without explicit sign-off" rule, run it yourself, deliberately,
 when you're ready:
 
-    python scripts/01_ingest.py --source all
+    python scripts/01_ingest.py --source all --i-understand-this-downloads-real-data
 
 What it does, per source:
 

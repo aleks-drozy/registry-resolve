@@ -25,8 +25,6 @@ def tier0_id_join(
     cro_df: pd.DataFrame,
     charity_cro_number_col: str = "cro_number_norm",
     cro_company_num_col: str = "company_num",
-    charity_id_col: str = "Registered Charity Number",
-    cro_id_col: str = "company_num",
 ) -> pd.DataFrame:
     """Join charities to CRO companies on the CRO Number ID field.
 
@@ -107,8 +105,6 @@ def tier1_exact_name_join(
     right_df: pd.DataFrame,
     left_name_col: str = "name_norm",
     right_name_col: str = "name_norm",
-    left_id_col: str = "left_id",
-    right_id_col: str = "right_id",
 ) -> dict[str, pd.DataFrame]:
     """Deterministic exact-name join, 1:1-only.
 

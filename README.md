@@ -161,7 +161,7 @@ docstring, found by actually running the model against installed
 
 6. **Evaluate:**
    ```
-   python -m registry_resolve.gold.evaluate
+   python src/registry_resolve/gold/evaluate.py
    ```
    This is the first point at which any precision/recall number is real.
    Even then: n≈300 gives roughly ±5–6pp Wilson CI width — the tool prints

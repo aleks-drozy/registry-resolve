@@ -3,6 +3,7 @@ data/raw/*
 data/interim/*
 data/out/*
 !data/raw/.gitkeep
+!data/raw/manifest.json
 !data/interim/.gitkeep
 !data/out/.gitkeep
 

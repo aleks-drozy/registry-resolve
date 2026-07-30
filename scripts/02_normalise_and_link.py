@@ -128,9 +128,7 @@ def main() -> int:
 
     # --- Tier 1 (residual: charities with no CRO number) ----------------
     residual_charities = charities_df[charities_df["cro_number_norm"].isna()]
-    tier1 = tier1_exact_name_join(
-        residual_charities, cro_df, left_id_col="Registered Charity Number", right_id_col="company_num"
-    )
+    tier1 = tier1_exact_name_join(residual_charities, cro_df)
     tier1["matched"].to_parquet(DATA_OUT / "tier1_matches.parquet", index=False)
     tier1["ambiguous"].to_parquet(DATA_OUT / "tier1_ambiguous.parquet", index=False)
     print(f"[tier1] {len(tier1['matched'])} exact-name matches, {len(tier1['ambiguous'])} ambiguous rows")
