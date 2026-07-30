@@ -1,0 +1,11 @@
+pair_id,stratum,sample_weight,match_probability,match_weight
+pair_0001,A,1.0,0.95,8.5
+pair_0002,A,1.0,0.90,7.9
+pair_0003,B,2.0,0.55,1.2
+pair_0004,C,3.0,0.20,-1.0
+pair_0005,B,2.0,0.60,1.5
+pair_0006,B,2.0,0.65,1.8
+pair_0007,C,3.0,0.10,-2.0
+pair_0008,A,1.0,0.85,6.0
+pair_0009,B,2.0,0.45,0.5
+pair_0010,E,10.0,0.75,3.0

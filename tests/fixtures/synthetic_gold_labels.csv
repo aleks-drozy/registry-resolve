@@ -1,0 +1,11 @@
+pair_id,label,confidence,note,labeller,labelled_at,seconds_spent
+pair_0001,match,3,,alex,2026-08-01T10:00:00+00:00,25
+pair_0002,match,3,,alex,2026-08-01T10:01:00+00:00,18
+pair_0003,non_match,2,different county,alex,2026-08-01T10:02:00+00:00,30
+pair_0004,non_match,3,,alex,2026-08-01T10:03:00+00:00,15
+pair_0005,unsure,1,cannot tell without more info,alex,2026-08-01T10:04:00+00:00,60
+pair_0006,match,2,legal form differs but same entity,alex,2026-08-01T10:05:00+00:00,40
+pair_0007,non_match,3,,alex,2026-08-01T10:06:00+00:00,12
+pair_0008,match,3,,alex,2026-08-01T10:07:00+00:00,20
+pair_0009,non_match,3,,alex,2026-08-01T10:08:00+00:00,22
+pair_0010,match,3,,alex,2026-08-01T10:09:00+00:00,17
