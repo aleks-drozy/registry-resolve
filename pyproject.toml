@@ -1,0 +1,34 @@
+[project]
+name = "registry-resolve"
+version = "0.1.0"
+description = "Entity resolution across Irish CRO company records, the Register of Charities, and public procurement award data: deterministic ID/name joins first, Splink probabilistic matching for the residual, human-adjudicated gold standard for evaluation."
+readme = "README.md"
+requires-python = ">=3.9,<4"
+license = { text = "MIT" }
+authors = [{ name = "Aleksandrs Drozdovs" }]
+
+dependencies = [
+    "splink==4.0.16",
+    "duckdb==1.5.5",
+    "pandas>=2.0",
+    "pyarrow>=14.0",
+    "requests>=2.31",
+    "rapidfuzz>=3.0",
+    "streamlit>=1.30",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

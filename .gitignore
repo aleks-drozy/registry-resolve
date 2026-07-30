@@ -1,0 +1,36 @@
+# Data (raw/interim/out are pipeline products, never committed)
+data/raw/*
+data/interim/*
+data/out/*
+!data/raw/.gitkeep
+!data/interim/.gitkeep
+!data/out/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+*.egg
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# Streamlit
+.streamlit/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
