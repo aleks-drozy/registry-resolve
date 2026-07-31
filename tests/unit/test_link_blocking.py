@@ -177,6 +177,27 @@ class TestBlockingComparisonTable:
         assert len(table) == 1
         assert pd.isna(table.iloc[0]["recall"])
 
+    def test_b6_union_restrictable_when_a_rule_key_column_is_absent(self):
+        # The CRO<->Charities model drops B4 because the charities register
+        # has no eircode column at all. With union_rule_ids, B6 must union
+        # only the requested rules and never touch B4's missing key column.
+        left, right = _synthetic_frames()
+        left = left.drop(columns=["eircode_routing_key"])
+        rule_ids = ["B1", "B2", "B3", "B5"]
+        table = blocking_comparison_table(
+            left,
+            right,
+            {(1, 10), (2, 20)},
+            "left_id",
+            "right_id",
+            rule_ids=[*rule_ids, "B6"],
+            union_rule_ids=rule_ids,
+        )
+        assert set(table["rule_id"]) == {"B1", "B2", "B3", "B5", "B6"}
+        b6_row = table[table["rule_id"] == "B6"].iloc[0]
+        assert b6_row["recall"] == 1.0
+        assert b6_row["description"] == "union of B1+B2+B3+B5"
+
 
 class TestCountComparisonsViaSplink:
     def test_matches_pandas_equi_join_count_on_toy_data(self):

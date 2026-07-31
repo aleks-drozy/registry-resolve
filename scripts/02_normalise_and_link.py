@@ -50,6 +50,16 @@ DATA_INTERIM = Path("data/interim")
 DATA_OUT = Path("data/out")
 
 
+def _company_num_as_str(series: pd.Series) -> pd.Series:
+    """Normalise a company-number column to one canonical string form.
+
+    tier0_id_join coerces company_num to Int64 while cro_df's raw column is
+    str — routing both through to_numeric->Int64->string guarantees the same
+    representation on both sides of any set/equality comparison.
+    """
+    return pd.to_numeric(series, errors="coerce").astype("Int64").astype("string")
+
+
 def _apply_name_features(df: pd.DataFrame, name_col: str) -> pd.DataFrame:
     feats = df[name_col].fillna("").apply(build_name_features).apply(pd.Series)
     return pd.concat([df.reset_index(drop=True), feats.reset_index(drop=True)], axis=1)
@@ -133,13 +143,50 @@ def main() -> int:
     tier1["ambiguous"].to_parquet(DATA_OUT / "tier1_ambiguous.parquet", index=False)
     print(f"[tier1] {len(tier1['matched'])} exact-name matches, {len(tier1['ambiguous'])} ambiguous rows")
 
-    # --- Blocking comparison table (against the Tier-0 truth set) -------
-    truth_pairs = set(zip(tier0["Registered Charity Number"], tier0["company_num"]))
     still_unmatched_charities = residual_charities[
         ~residual_charities["Registered Charity Number"].isin(tier1["matched"].get("Registered Charity Number", []))
     ]
+
+    # --- Blocking comparison table (against the Tier-0 truth set) -------
+    # Recall can only be measured where ground truth is known: charities
+    # WITH a CRO number, whose true CRO counterpart is the Tier-0 ID join.
+    # The question the table answers is "had we NOT had the ID, would each
+    # rule's candidate generation have recovered these known-true pairs?".
+    # (Evaluating the rules on the residual population instead would compare
+    # against a truth set that cannot overlap it by construction, and would
+    # report 0.0 recall for every rule.)
+    #
+    # The join key must also be one consistent dtype on both sides: tier0's
+    # company_num comes back Int64 from tier0_id_join while cro_df's stays
+    # str, and a set intersection over mismatched dtypes silently recovers
+    # nothing.
+    truth_pairs = set(
+        zip(
+            tier0["Registered Charity Number"].astype("string"),
+            _company_num_as_str(tier0["company_num"]),
+        )
+    )
+    charities_truth_population = charities_df[charities_df["cro_number_norm"].notna()].copy()
+    charities_truth_population["Registered Charity Number"] = charities_truth_population[
+        "Registered Charity Number"
+    ].astype("string")
+    cro_for_blocking = cro_df.copy()
+    cro_for_blocking["company_num"] = _company_num_as_str(cro_for_blocking["company_num"])
+
+    # B4 (eircode routing key) is dropped for the CRO<->Charities model: the
+    # charities register has no eircode field at all (only free-text
+    # "Primary Address"). Decision 2026-07-31: drop the rule rather than
+    # regex-mine eircodes out of free text. B6 is the union of the remaining
+    # rules, matching blocking_rules_cro_charities() at prediction time.
+    cro_charities_rule_ids = ["B1", "B2", "B3", "B5"]
     comparison_table = blocking_comparison_table(
-        still_unmatched_charities, cro_df, truth_pairs, "Registered Charity Number", "company_num"
+        charities_truth_population,
+        cro_for_blocking,
+        truth_pairs,
+        "Registered Charity Number",
+        "company_num",
+        rule_ids=[*cro_charities_rule_ids, "B6"],
+        union_rule_ids=cro_charities_rule_ids,
     )
     comparison_table.to_csv(DATA_OUT / "blocking_comparison_table.csv", index=False)
     print("[blocking] comparison table:")
@@ -148,10 +195,38 @@ def main() -> int:
     # --- Splink Model 1: CRO <-> Charities residual ----------------------
     from splink import DuckDBAPI, Linker, block_on
 
+    # Splink parses EVERY column on its input frames, so raw source names
+    # like 'Charity Classification: Primary [Secondary (Sub)]' (colons /
+    # brackets / parens) crash Linker construction with "Could not parse
+    # input column". Hand the Linker only the columns the settings and
+    # blocking rules actually reference, all with clean SQL-safe
+    # identifiers. For a link_only job every referenced column must also
+    # exist on BOTH frames (see splink_model.py's docstring), so the
+    # charities side carries eircode/eircode_routing_key as all-null string
+    # columns — the eircode comparison's is_null_level bucket absorbs them.
+    splink1_columns = [
+        "unique_id",
+        "name_norm",            # NameComparison
+        "phonetic_key_arr",     # NameComparison dmeta_col_name
+        "name_core",            # JaccardAtThresholds
+        "legal_form",           # ExactMatch + EM blocking
+        "eircode",              # eircode CustomComparison
+        "eircode_routing_key",  # eircode CustomComparison
+        "name_prefix4", "county",         # B1
+        "rarest_token",                   # B2
+        "phonetic_key",                   # B3
+        "first_token", "last_token",      # B5
+    ]
+
     charities_for_link = still_unmatched_charities.rename(
         columns={"Registered Charity Number": "unique_id"}
     ).copy()
-    cro_for_link = cro_df.rename(columns={"company_num": "unique_id"}).copy()
+    charities_for_link["eircode"] = pd.array([None] * len(charities_for_link), dtype="string")
+    charities_for_link["eircode_routing_key"] = pd.array(
+        [None] * len(charities_for_link), dtype="string"
+    )
+    charities_for_link = charities_for_link[splink1_columns]
+    cro_for_link = cro_df.rename(columns={"company_num": "unique_id"})[splink1_columns].copy()
 
     settings1 = build_settings_cro_charities()
     linker1 = Linker(
@@ -169,8 +244,28 @@ def main() -> int:
     # legal entity in the state) -- richer spine construction (adding
     # already-linked charities) is a Phase 2 refinement, not required for
     # Slice 1's candidate-generation deliverable.
+    # Same projection discipline as Model 1: only the columns the settings /
+    # blocking rules reference reach the Linker (raw procurement columns
+    # like 'Sum of Awarded Value (€)' or the 'Notice Published Date /
+    # Contract Created Date' name itself are unparseable to Splink). Date
+    # columns are forced to pandas "string" dtype on both sides so an
+    # all-null side cannot be inferred as INTEGER (see splink_model.py's
+    # docstring), and unique_id is str on both frames so the link_only
+    # union has one consistent id type.
+    splink2_columns = [
+        "unique_id",
+        "name_norm",         # NameComparison
+        "phonetic_key_arr",  # NameComparison dmeta_col_name
+        "name_core",         # JaccardAtThresholds
+        "legal_form",        # ExactMatch + EM blocking
+        "award_date", "company_reg_date", "comp_dissolved_date",  # temporal plausibility
+        "rarest_token",               # B2
+        "phonetic_key",               # B3
+        "first_token", "last_token",  # B5
+    ]
+
     procurement_for_link = procurement_df.reset_index(drop=True).copy()
-    procurement_for_link["unique_id"] = procurement_for_link.index
+    procurement_for_link["unique_id"] = procurement_for_link.index.astype(str)
     # TODO before relying on the temporal-plausibility comparison for real:
     # confirm "Notice Published Date / Contract Created Date" is already
     # ISO 'YYYY-MM-DD' in the live file. splink_model.py's custom comparison
@@ -182,9 +277,14 @@ def main() -> int:
     ].astype("string")
     procurement_for_link["company_reg_date"] = pd.array([None] * len(procurement_for_link), dtype="string")
     procurement_for_link["comp_dissolved_date"] = pd.array([None] * len(procurement_for_link), dtype="string")
+    procurement_for_link = procurement_for_link[splink2_columns]
 
     spine_for_link = cro_df.rename(columns={"company_num": "unique_id"}).copy()
+    spine_for_link["unique_id"] = spine_for_link["unique_id"].astype(str)
     spine_for_link["award_date"] = pd.array([None] * len(spine_for_link), dtype="string")
+    spine_for_link["company_reg_date"] = spine_for_link["company_reg_date"].astype("string")
+    spine_for_link["comp_dissolved_date"] = spine_for_link["comp_dissolved_date"].astype("string")
+    spine_for_link = spine_for_link[splink2_columns]
 
     settings2 = build_settings_procurement()
     linker2 = Linker(

@@ -60,11 +60,16 @@ from splink.comparison_library import (
 
 
 def blocking_rules_cro_charities() -> list:
+    # B4 (block_on("eircode_routing_key")) is intentionally absent from this
+    # model: the charities register has no eircode field at all (only a
+    # free-text "Primary Address"), so an eircode blocking rule has nothing
+    # to key on for the charities side. Decision 2026-07-31: drop the rule
+    # for CRO<->Charities rather than regex-mine eircodes out of free text —
+    # it is one of six rules and not worth the fragile extraction work.
     return [
         block_on("name_prefix4", "county"),  # B1
         block_on("rarest_token"),  # B2
         block_on("phonetic_key"),  # B3
-        block_on("eircode_routing_key"),  # B4
         block_on("first_token", "last_token"),  # B5
     ]
 
