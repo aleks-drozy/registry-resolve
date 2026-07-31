@@ -1,0 +1,22 @@
+[
+  {
+    "source": "cro_companies",
+    "url": "https://opendata.cro.ie/api/3/action/datastore_search",
+    "retrieved_at": "2026-07-31T11:30:50+00:00",
+    "sha256": "5c7345461b17b67fdcb2724154a58fe1a12cc935f5fb189a504d56f82e9eb07a",
+    "row_count": 821287,
+    "licence": "CC BY 4.0",
+    "snapshot_date": null,
+    "notes": "Fetched via paginated CKAN datastore_search API, not the bulk zip (bulk zip HEAD returned 403 on 2026-07-30, GET never tested). sha256 is of the written parquet output, not a single downloaded file."
+  },
+  {
+    "source": "public_procurement",
+    "url": "https://assets.gov.ie/static/documents/2fb1e069/Public_Procurement_Opendata_Dataset.csv",
+    "retrieved_at": "2026-07-31T14:41:31+00:00",
+    "sha256": "ab6905ca668b9c91950385870e940189dd4eff2b051f74b3c1fc2d489c01b37c",
+    "row_count": 84480,
+    "licence": "CC BY 4.0",
+    "snapshot_date": null,
+    "notes": "Coverage per data.gov.ie as of 2026-07-30 verification: 2013-01-01 to 2026-03-31."
+  }
+]

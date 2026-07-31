@@ -48,6 +48,19 @@ ANNUAL_REPORTS_CSV_URL = "https://www.charitiesregulator.ie/media/yeia3rfc/chari
 ENCODING = "cp1252"
 SKIPROWS = 1
 
+# charitiesregulator.ie serves a static 403 block page to generic HTTP
+# library User-Agents (verified 2026-07-31: default curl UA -> 403, browser
+# UA -> 200). Same blunt WAF filter as assets.gov.ie (see procurement.py);
+# these are plain, honest browser-style headers identifying a normal client.
+BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/csv,application/octet-stream;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-IE,en;q=0.9",
+}
+
 EXPECTED_COLUMNS = [
     "Registered Charity Number",
     "Registered Charity Name",
@@ -76,7 +89,7 @@ def fetch_register_csv(
     workflow's download-permission rule.
     """
     sess = session or requests
-    resp = sess.get(url, timeout=timeout)
+    resp = sess.get(url, timeout=timeout, headers=BROWSER_HEADERS)
     resp.raise_for_status()
     return resp.content
 

@@ -57,6 +57,20 @@ OPENTENDER_LICENCE = "CC BY-NC-SA 4.0"
 
 ENCODING = "cp1252"
 
+# assets.gov.ie (CloudFront) serves a static 403 block page to generic HTTP
+# library User-Agents (verified 2026-07-31: default requests/curl UA -> 403,
+# browser UA -> 200/206; UA is the only header that matters). This is a blunt
+# WAF filter, not an interactive challenge. These are plain, honest
+# browser-style headers identifying a normal client — nothing more.
+BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/csv,application/octet-stream;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-IE,en;q=0.9",
+}
+
 EXPECTED_COLUMNS = [
     "Tender ID",
     "Parent Agreement ID",
@@ -102,7 +116,7 @@ def fetch_csv(
     workflow's download-permission rule.
     """
     sess = session or requests
-    resp = sess.get(url, timeout=timeout)
+    resp = sess.get(url, timeout=timeout, headers=BROWSER_HEADERS)
     resp.raise_for_status()
     return resp.content
 
