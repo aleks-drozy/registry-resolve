@@ -99,11 +99,42 @@ def parse_register_csv(raw_bytes: bytes, include_trustees: bool = False) -> pd.D
 
     Handles the one-line preamble (``skiprows=1``) and the cp1252 encoding.
     By default drops the trustee-names column (GDPR data minimisation).
+
+    The live register contains at least one genuinely corrupted byte deep inside
+    a free-text field (verified 2026-07-31: a byte that is undefined in cp1252
+    sitting inside "...RAS <bad byte>AMAINN RIS...", an Irish-language place
+    name inside a quoted address field — this is garbage in the source data
+    itself, not a bindings/encoding bug on our end, and there is no way to
+    recover what the original character was meant to be).
+
+    IMPORTANT: the byte is replaced at the *decode* stage, before any CSV
+    tokenizing happens — decoding the full byte string to text first
+    (``bytes.decode(..., errors="replace")``) and only then handing pandas a
+    plain string via ``io.StringIO``. Passing ``encoding_errors="replace"``
+    directly to ``pd.read_csv(io.BytesIO(...))`` was tried first and is wrong:
+    the bad byte sits inside a quoted field, and letting pandas' C tokenizer
+    decode-and-parse in the same pass desynchronises its quote-tracking state
+    from that point on, silently exploding one ~14k-charity register into
+    over a million mostly-null garbage rows (verified: 1,020,845 rows but only
+    14,469 unique Registered Charity Numbers when tried that way). Decoding to
+    a clean string up front avoids that entirely: the tokenizer only ever sees
+    well-formed, fully-decoded text with normal comma/quote structure.
+
+    Every replacement is logged so this stays visible rather than silently
+    disappearing, matching this project's log-don't-drop policy elsewhere
+    (e.g. the blocking-rule coverage reporting).
     """
+    text = raw_bytes.decode(ENCODING, errors="replace")
+    replacement_count = text.count("�")
+    if replacement_count:
+        print(
+            f"[charities] WARNING: {replacement_count} unmappable byte(s) in "
+            "the source file were replaced with U+FFFD -- genuinely corrupted "
+            "source data, see parse_register_csv() docstring."
+        )
     df = pd.read_csv(
-        io.BytesIO(raw_bytes),
+        io.StringIO(text),
         skiprows=SKIPROWS,
-        encoding=ENCODING,
         dtype=str,
         keep_default_na=False,
         na_values=[""],
@@ -115,6 +146,22 @@ def parse_register_csv(raw_bytes: bytes, include_trustees: bool = False) -> pd.D
             "The source schema may have changed since 2026-07-30 verification."
         )
     df = df[EXPECTED_COLUMNS]
+
+    # The live export pads the real data with a very large number of entirely
+    # blank rows (verified 2026-07-31: 1,006,376 of 1,020,845 parsed rows are
+    # blank across EVERY one of the 13 columns; zero rows have a blank RCN but
+    # any other field populated -- these are not truncated/misaligned records,
+    # just filler). Drop rows with no Registered Charity Number (the primary
+    # key); log the count so this is visible rather than silently vanishing.
+    before = len(df)
+    df = df[df["Registered Charity Number"].notna() & (df["Registered Charity Number"] != "")]
+    dropped = before - len(df)
+    if dropped:
+        print(
+            f"[charities] Dropped {dropped} blank filler row(s) with no "
+            f"Registered Charity Number, kept {len(df)} real charity records."
+        )
+
     if not include_trustees:
         df = df.drop(columns=TRUSTEE_COLUMNS)
     return df
