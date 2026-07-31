@@ -233,7 +233,18 @@ def main() -> int:
         [charities_for_link, cro_for_link], settings1, DuckDBAPI(),
         input_table_aliases=["charities", "cro"],
     )
-    predictions1 = train_and_predict(linker1, em_blocking_rules=[block_on("legal_form")])
+    # EM blocking rule: NOT legal_form. Verified 2026-07-31 against the real
+    # 821,287-row CRO table: legal_form == "LTD" alone covers 757,606 rows
+    # (92%), so blocking EM training on legal_form pairs that one bucket
+    # against ~30k matching procurement rows -- ~23 BILLION comparisons,
+    # confirmed via splink.blocking_analysis.count_comparisons_from_blocking_rule
+    # (this is what actually hung the pipeline for 3+ hours before being
+    # killed). first_token has 272,340 distinct values with the same
+    # worst-case bucket ("THE", ~1.7%) and measures at ~23.3M comparisons for
+    # the procurement<->CRO model -- confirmed tractable, and it is a
+    # genuinely different (looser) rule from prediction rule B5
+    # (first_token + last_token together), not a reuse of it.
+    predictions1 = train_and_predict(linker1, em_blocking_rules=[block_on("first_token")])
     predictions1.as_pandas_dataframe().to_parquet(
         DATA_OUT / "candidate_pairs_cro_charities.parquet", index=False
     )
@@ -291,7 +302,10 @@ def main() -> int:
         [procurement_for_link, spine_for_link], settings2, DuckDBAPI(),
         input_table_aliases=["procurement", "spine"],
     )
-    predictions2 = train_and_predict(linker2, em_blocking_rules=[block_on("legal_form")])
+    # See Model 1's comment above -- same legal_form blocking-explosion issue,
+    # confirmed measured for this exact model at ~23.3M comparisons on
+    # first_token vs an intractable ~23 billion on legal_form.
+    predictions2 = train_and_predict(linker2, em_blocking_rules=[block_on("first_token")])
     predictions2.as_pandas_dataframe().to_parquet(
         DATA_OUT / "candidate_pairs_procurement.parquet", index=False
     )

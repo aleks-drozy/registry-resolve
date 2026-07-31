@@ -224,6 +224,20 @@ def train_and_predict(
     (per the plan — reusing the same rules for EM as for prediction biases
     the u-probabilities). No threshold is applied here — that is chosen
     later from the labelled data, never hardcoded.
+
+    The default EM blocking rule is ``first_token``, not ``legal_form``.
+    ``legal_form`` looked like a reasonable "different from the prediction
+    rules" choice on paper, but on the real 821,287-row CRO table it is
+    catastrophically non-selective: "LTD" alone covers 92% of all companies,
+    so blocking on it pairs that one bucket against tens of thousands of
+    procurement/charity rows -- tens of BILLIONS of comparisons, confirmed
+    via ``splink.blocking_analysis.count_comparisons_from_blocking_rule``
+    (this is what hung the real pipeline run for 3+ hours before it was
+    killed). ``first_token`` has 272,340 distinct values with a worst-case
+    bucket of ~1.7% ("THE") and measures at a tractable ~23M comparisons on
+    the real data -- and it is still a genuinely different, looser rule than
+    prediction rule B5 (``first_token`` + ``last_token`` together), not a
+    reuse of it.
     """
     linker.training.estimate_probability_two_random_records_match(
         deterministic_matching_rules=em_blocking_rules or [],
@@ -231,7 +245,7 @@ def train_and_predict(
     )
     linker.training.estimate_u_using_random_sampling(max_pairs=u_max_pairs)
 
-    em_rules = em_blocking_rules or [block_on("legal_form")]
+    em_rules = em_blocking_rules or [block_on("first_token")]
     for rule in em_rules:
         linker.training.estimate_parameters_using_expectation_maximisation(rule)
 

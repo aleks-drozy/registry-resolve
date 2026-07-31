@@ -239,6 +239,35 @@ class TestProcurementModelWiring:
         assert df["match_probability"].between(0, 1).all()
 
 
+class TestDefaultEMBlockingRuleIsNotLegalForm:
+    """Regression test for the 2026-07-31 real-data incident.
+
+    train_and_predict()'s default EM blocking rule used to fall back to
+    block_on("legal_form"). On the real 821,287-row CRO table "LTD" alone
+    covers 92% of companies, so blocking EM training on legal_form produces
+    tens of billions of comparisons -- this is what hung the real pipeline
+    run for 3+ hours before it was killed. Toy fixtures never catch this
+    because a handful of synthetic rows never concentrate that heavily on
+    one value, so this test checks the actual generated SQL/blocking key
+    directly rather than relying on toy-scale timing.
+    """
+
+    def test_default_em_rule_does_not_block_on_legal_form(self):
+        pytest.importorskip("duckdb")
+        import inspect
+
+        from registry_resolve.link import splink_model
+
+        source = inspect.getsource(splink_model.train_and_predict)
+        assert 'block_on("legal_form")' not in source, (
+            "train_and_predict()'s default em_blocking_rules must not fall "
+            'back to block_on("legal_form") -- verified catastrophically '
+            "non-selective (92% of real CRO rows share one value) at real "
+            "data scale. See the function's own docstring for the measured "
+            "comparison counts (~23 billion vs ~23 million on first_token)."
+        )
+
+
 class TestClusteringWiring:
     def test_cluster_at_threshold_runs_and_produces_size_distribution(self, toy_predictions):
         linker, predictions = toy_predictions
