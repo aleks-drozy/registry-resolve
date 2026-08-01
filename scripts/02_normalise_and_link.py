@@ -245,8 +245,14 @@ def main() -> int:
     # genuinely different (looser) rule from prediction rule B5
     # (first_token + last_token together), not a reuse of it.
     predictions1 = train_and_predict(linker1, em_blocking_rules=[block_on("first_token")])
-    predictions1.as_pandas_dataframe().to_parquet(
-        DATA_OUT / "candidate_pairs_cro_charities.parquet", index=False
+    # .to_parquet() runs a native DuckDB "COPY ... TO parquet" and never
+    # materialises the full result as a pandas object array -- verified
+    # 2026-08-01: .as_pandas_dataframe().to_parquet() crashed with
+    # numpy.core._exceptions.ArrayMemoryError on Model 2's real 2.74M-row
+    # result (pandas' block-consolidation step tries to np.vstack a 27-column
+    # object array in one shot). Use the direct export for both models.
+    predictions1.to_parquet(
+        str(DATA_OUT / "candidate_pairs_cro_charities.parquet"), overwrite=True
     )
     print("[splink] Model 1 (CRO<->Charities) predictions written")
 
@@ -306,8 +312,8 @@ def main() -> int:
     # confirmed measured for this exact model at ~23.3M comparisons on
     # first_token vs an intractable ~23 billion on legal_form.
     predictions2 = train_and_predict(linker2, em_blocking_rules=[block_on("first_token")])
-    predictions2.as_pandas_dataframe().to_parquet(
-        DATA_OUT / "candidate_pairs_procurement.parquet", index=False
+    predictions2.to_parquet(
+        str(DATA_OUT / "candidate_pairs_procurement.parquet"), overwrite=True
     )
     print("[splink] Model 2 (Procurement<->spine) predictions written")
 
