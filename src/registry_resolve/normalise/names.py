@@ -140,6 +140,15 @@ def build_name_features(name_raw: str) -> dict:
     ascii_form = fold_diacritics(repaired) if repaired else ""
     norm = basic_clean(ascii_form)
     core, legal_form = extract_legal_form(norm)
+    # A handful of real names (verified 2026-07-31: 5 across the CRO and
+    # procurement data, e.g. a name that is legally just "LIMITED") reduce to
+    # an empty string once the legal-form suffix is stripped. An empty string
+    # is not a SQL NULL, so Splink's automatic null-level handling never sees
+    # it -- and DuckDB's JACCARD() function errors ("argument too short") the
+    # moment it has to compare a zero-length string. Normalise "no real core
+    # name left" to an actual None here so it is treated as null everywhere
+    # downstream, the same as a genuinely missing name.
+    core = core if core else None
     return {
         "name_raw": name_raw,
         "name_ascii": ascii_form,

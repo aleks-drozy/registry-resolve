@@ -18,5 +18,35 @@
     "licence": "CC BY 4.0",
     "snapshot_date": null,
     "notes": "Coverage per data.gov.ie as of 2026-07-30 verification: 2013-01-01 to 2026-03-31."
+  },
+  {
+    "source": "charities_register",
+    "url": "https://www.charitiesregulator.ie/media/d52jwriz/register-of-charities.csv",
+    "retrieved_at": "2026-07-31T14:48:47+00:00",
+    "sha256": "384ad040d0d9c7ab49078cf84fbbdcb7447b25dec39f4b8200ff19b5145332be",
+    "row_count": 1020845,
+    "licence": "CC BY 4.0",
+    "snapshot_date": null,
+    "notes": "Trustee names column dropped before writing parquet (GDPR data minimisation)."
+  },
+  {
+    "source": "charities_register",
+    "url": "https://www.charitiesregulator.ie/media/d52jwriz/register-of-charities.csv",
+    "retrieved_at": "2026-07-31T14:50:19+00:00",
+    "sha256": "384ad040d0d9c7ab49078cf84fbbdcb7447b25dec39f4b8200ff19b5145332be",
+    "row_count": 1020845,
+    "licence": "CC BY 4.0",
+    "snapshot_date": null,
+    "notes": "Trustee names column dropped before writing parquet (GDPR data minimisation)."
+  },
+  {
+    "source": "charities_register",
+    "url": "https://www.charitiesregulator.ie/media/d52jwriz/register-of-charities.csv",
+    "retrieved_at": "2026-07-31T14:53:06+00:00",
+    "sha256": "384ad040d0d9c7ab49078cf84fbbdcb7447b25dec39f4b8200ff19b5145332be",
+    "row_count": 14469,
+    "licence": "CC BY 4.0",
+    "snapshot_date": null,
+    "notes": "Trustee names column dropped before writing parquet (GDPR data minimisation)."
   }
 ]
