@@ -5,13 +5,15 @@ Records**, the **Register of Charities**, and **public procurement contract
 awards**. Deterministic ID/name joins first, Splink probabilistic matching
 for the residual, human-adjudicated gold standard for evaluation.
 
-> **STATUS: Slice 1 (pipeline + tooling) is built and tested. No real data
-> has been ingested. No precision, recall, F1, or match-quality claim of any
-> kind exists yet — and none should be trusted from this repo until
-> `gold_standard/labels.csv` has real, human-entered labels in it.**
->
-> `gold_standard/labels.csv` currently has **zero label rows** (header
-> only), by design. See [What's next: Alex's steps](#whats-next-alexs-steps).
+> **STATUS (2026-08-01): the full pipeline has run on real data, end to
+> end.** Real data is ingested, deterministically linked, Splink-scored at
+> full scale, gold-labelled (330 real human labels, reconciled to Cohen's
+> kappa = 1.000), evaluated for real precision/recall, and assembled into a
+> final `data/out/entity_spine.parquet` (898,481 rows). A read-only
+> Streamlit explorer exists. **For every number, always prefer
+> [`METHODS.md`](METHODS.md) over this file** — it cites the exact artifact
+> and command behind each figure; this README is a map, not the source of
+> truth.
 
 ## What this is
 
@@ -22,27 +24,28 @@ identifier at all** — just free-text names, sometimes with `trading as`
 inline — so that side genuinely needs probabilistic matching; Splink isn't
 decorative here, it's the only option. That asymmetry is the project's
 whole reason for existing, and it's verified against the live data (see
-[Data sources](#data-sources) below), not assumed.
+[Data sources](#data-sources) below and `METHODS.md` §1), not assumed.
 
-## What's built (Slice 1)
+## What's built
 
-| Area | Where | Tested |
+| Area | Where | Status |
 |---|---|---|
-| Provenance manifest (append-only, sha256 + licence + snapshot date per source) | `src/registry_resolve/ingest/manifest.py` | ✅ |
-| Ingest loaders (CRO via CKAN API, Charities CSV, Procurement CSV) — network I/O separated from parsing | `src/registry_resolve/ingest/{cro,charities,procurement}.py` | ✅ (parsing, against synthetic fixtures shaped like the real verified schemas) |
-| Name normalisation (fada folding, legal-form extraction, `trading as` splitting) | `src/registry_resolve/normalise/names.py` | ✅ |
-| Address normalisation (county extraction, Eircode routing key) | `src/registry_resolve/normalise/addresses.py` | ✅ |
-| Multi-supplier award exploding, empirical delimiter detection | `src/registry_resolve/normalise/suppliers.py` | ✅ |
-| Deterministic Tier-0 (ID join) + Tier-1 (unique exact-name) linking, with a *computed* coverage report | `src/registry_resolve/link/deterministic.py` | ✅ |
-| Blocking rules B1–B6 + comparisons/recall table vs the Tier-0 truth set | `src/registry_resolve/link/blocking.py` | ✅ |
-| Splink 4.0.16 model configs (two link jobs: CRO↔Charities, Procurement↔spine) | `src/registry_resolve/link/splink_model.py`, `link/cluster.py` | ✅ (real end-to-end Linker/predict/cluster smoke tests, tiny synthetic data) |
-| Stratified gold-standard sampler (A/B/C/D/E, ~300 pairs, reliability duplicates, blind score split) | `src/registry_resolve/gold/sample.py` | ✅ |
-| Streamlit blind-labelling app | `src/registry_resolve/gold/label_app.py` | ✅ (pure logic; Streamlit rendering itself is manual-only) |
-| Precision/recall/PR-curve/Wilson-CI evaluation harness | `src/registry_resolve/gold/evaluate.py` | ✅ (exits cleanly with "0 labels found" against the real, empty `labels.csv`) |
-| Orchestration scripts tying the above together on real data | `scripts/01_ingest.py`, `02_normalise_and_link.py`, `03_sample_for_labelling.py` | Not further unit tested — see below |
+| Provenance manifest (append-only, sha256 + licence + snapshot date per source) | `src/registry_resolve/ingest/manifest.py` | ✅ tested, ✅ real (`data/raw/manifest.json`) |
+| Ingest loaders (CRO via CKAN API, Charities CSV, Procurement CSV) | `src/registry_resolve/ingest/{cro,charities,procurement}.py` | ✅ tested, ✅ real: 821,287 / 14,469 / 84,480 rows ingested |
+| Name / address / supplier normalisation | `src/registry_resolve/normalise/{names,addresses,suppliers}.py` | ✅ tested, ✅ run on all real data |
+| Deterministic Tier-0 (ID join) + Tier-1 (unique exact-name) linking | `src/registry_resolve/link/deterministic.py` | ✅ tested, ✅ real: 5,672 + 315 matches |
+| Blocking rules B1–B6 + recall table | `src/registry_resolve/link/blocking.py` | ✅ tested, ✅ real: B6 recall 0.9762 |
+| Splink models (two link jobs: CRO↔Charities, Procurement↔CRO) | `link/splink_model.py`, `link/cluster.py` | ✅ tested, ✅ real: 1.73M + 2.74M scored pairs, **frozen** — see `METHODS.md` §11 for why re-running `scripts/02` would silently invalidate every number below |
+| Stratified gold-standard sampler + reliability duplicates | `src/registry_resolve/gold/sample.py` | ✅ tested, ✅ real: 330-row sample (300 + 30 planted re-asks) |
+| Streamlit blind-labelling app | `src/registry_resolve/gold/label_app.py` | ✅ tested, ✅ used: `gold_standard/labels.csv` has 330 real labels |
+| Precision/recall/PR-curve/Wilson-CI/Cohen's-kappa evaluation harness | `src/registry_resolve/gold/evaluate.py` | ✅ tested, ✅ real: kappa=1.000, PR curve computed — see `METHODS.md` §7–8 |
+| Entity spine builder (best-match-per-record, not naive clustering) | `src/registry_resolve/link/spine.py`, `scripts/04_build_entity_spine.py` | ✅ tested, ✅ real: `data/out/entity_spine.parquet`, 898,481 rows |
+| Read-only Streamlit entity explorer (lookup / resolution overview / match quality) | `src/registry_resolve/explore/app.py` | ✅ tested, ✅ manually verified in-browser against real data |
+| Orchestration scripts | `scripts/01_ingest.py` … `04_build_entity_spine.py` | scripts 01–02 not further unit tested (glue over real data); 04 has its own orchestration test suite |
 
-**139 unit tests, all passing, all against synthetic/fabricated fixtures.**
-Run them yourself:
+**222 unit tests, all passing** (`pytest`) — a mix of synthetic-fixture
+tests (safe to run anytime) and orchestration tests that exercise the real
+script entry points against tiny synthetic data.
 
 ```
 pip install -e ".[dev]"
@@ -51,62 +54,42 @@ pytest
 
 ## What is NOT built / NOT done
 
-- **No real data has been downloaded.** `data/raw/`, `data/interim/`,
-  `data/out/` are empty (gitignored). `fetch_*` functions exist in every
-  ingest module but nothing in this repo calls them automatically.
-- **`gold_standard/candidates_to_label.parquet`, `candidate_scores.parquet`,
-  and `labels_template.csv` do not exist yet** — they're generated by
-  `scripts/03_sample_for_labelling.py`, which needs real linked data first.
-- **`gold_standard/labels.csv` has zero rows.** No label was invented,
-  guessed, or LLM-bootstrapped, anywhere, ever, in building this. That is a
-  hard rule, not an oversight.
-- **`scripts/01-03` are not unit tested end-to-end** — steps 2 and 3
-  genuinely require real ingested data to exercise (the linking/sampling
-  logic they call *is* unit tested; the glue script wiring them together on
-  real data is not, because there is no real data to test it against yet).
-  Run them carefully the first time and watch for errors.
-- **No public repo, no push, no publish, no post.** This is local-only.
-  Whether/when to make it public is Alex's call, after real labelling and
-  real evaluation.
+- **Two real findings flagged for a follow-up look, not yet resolved**
+  (both in `METHODS.md` §9–10): (1) several very large, real, well-known
+  suppliers (Mazars, Ergo, Ernst and Young) did not resolve to a CRO
+  company at the 0.95 threshold — likely a name-form mismatch worth
+  chasing, not asserted as fact; (2) the `unmatched_supplier_name_group`
+  entities' own precision (do same-name procurement rows actually share a
+  real supplier?) has never been checked against a gold label.
+- **No within-procurement dedup evaluation** and **no inter-rater
+  reliability** (only intra-rater — one labeller, checked against
+  themselves) — both listed as real, unmeasured limitations in
+  `METHODS.md` §10, not silently glossed over.
 
-## Why downloads weren't run
+## Data sources
 
-Per this workflow's standing rule, downloading any file requires explicit,
-in-the-moment sign-off — it's not something that gets bundled into "build
-the pipeline." The charity register CSV is 10MB+, the procurement CSV is
-~31.5MB, and a full CRO pull via the CKAN API is ~821k paginated records.
-None of that happened. What *did* happen: three small, verifying calls
-(a CKAN `datastore_search?limit=2`, and two ranged GETs of just the header
-rows of the Charities and Procurement CSVs) to confirm the real schemas,
-encodings, and quirks documented in the ingest modules and below — done
-during planning, before this implementation pass, and already reflected in
-the code's constants and tests.
-
-## Data sources (verified 2026-07-30)
-
-| Source | Licence | Access | Verified live |
+| Source | Licence | Access | Real ingest completed |
 |---|---|---|---|
-| CRO Company Records | CC BY 4.0 | CKAN `datastore_search` API (default; bulk zip returned 403 on HEAD, GET untested) | `total=821162` |
-| Register of Charities | CC BY 4.0 | Direct CSV download | header + preamble line + cp1252 encoding confirmed |
-| Public Procurement (eTenders/OGP) | CC BY 4.0 | Direct CSV download | HTTP 206, ~31.5MB, coverage 2013-01-01 → 2026-03-31 |
+| CRO Company Records | CC BY 4.0 | CKAN `datastore_search` API | 2026-07-31, 821,287 rows |
+| Register of Charities | CC BY 4.0 | Direct CSV download | 2026-07-31, 14,469 rows (cp1252, 1-line preamble) |
+| Public Procurement (eTenders/OGP) | CC BY 4.0 | Direct CSV download | 2026-07-31, 84,480 awards → 62,725 exploded supplier rows |
 
 Full source URLs, exact column lists, and every documented quirk (preamble
-lines, `skiprows=1`, cp1252 encoding, no bulk trading-name dataset on CRO,
-the OpenTender CC BY-NC-SA licence trap) are in the module docstrings of
-`src/registry_resolve/ingest/{cro,charities,procurement}.py` — treat those
-as the source of truth, not this README.
+lines, `skiprows=1`, cp1252 encoding, the `DD/MM/YYYY` award-date format,
+the OpenTender CC BY-NC-SA licence trap avoided) are in the module
+docstrings of `src/registry_resolve/ingest/{cro,charities,procurement}.py`
+and in `METHODS.md` §1–2.
 
 ## Two real Splink API gotchas found while building this
 
 Documented in `src/registry_resolve/link/splink_model.py`'s module
-docstring, found by actually running the model against installed
-`splink==4.0.16` (not just importing it):
+docstring and `METHODS.md` §6:
 
 1. `CustomLevel` SQL must use Splink's suffixed-column convention
    (`col_l` / `col_r`), not dot-qualified `l.col` / `r.col` — the latter
-   looks like valid SQL (and matches other docstring examples) but silently
-   fails to get pulled into the comparison-vector CTE, then errors at
-   execution time with "Referenced table l not found."
+   looks like valid SQL but silently fails to get pulled into the
+   comparison-vector CTE, then errors at execution time with "Referenced
+   table l not found."
 2. For a `link_only` job, every column any comparison references must
    exist on **both** input frames (null where inapplicable) — Splink
    concatenates all input frames into one union'd table before blocking.
@@ -114,62 +97,46 @@ docstring, found by actually running the model against installed
    DuckDB infers `INTEGER` and later string comparisons blow up with a
    type-cast error.
 
-## What's next: Alex's steps
+## Running it yourself
 
-1. **Read and amend `gold_standard/labelling_guidelines.md`.** It's marked
-   DRAFT — PENDING YOUR SIGN-OFF. Change anything you disagree with before
-   labelling starts (a rule change mid-labelling means re-labelling
-   whatever was decided under the old rule).
+The pipeline has already been run against real data once — steps 3–6
+below are safe to re-run against the existing frozen outputs (they read,
+they don't re-invoke Splink). Step 1–2 (real downloads / real Splink
+training) are **not** idempotent-safe to blindly re-run: re-running
+`scripts/02_normalise_and_link.py` produces *different* Splink
+probabilities (random u-sampling + EM), which would silently orphan
+`gold_standard/candidate_scores.parquet` and invalidate every number in
+`METHODS.md`. Don't re-run it without reading `METHODS.md` §11 first.
 
-2. **Run the real ingest, deliberately:**
+1. **Ingest** (already done; re-run only deliberately):
    ```
    python scripts/01_ingest.py --source all --i-understand-this-downloads-real-data
    ```
-   This is slow for CRO (paginated API, ~821k rows). Consider
-   `--cro-max-records 50000` for a first smoke run, then a full run
-   overnight. Check `data/raw/manifest.json` afterwards — confirm sha256,
-   row counts, and licences look right.
-
-3. **Run normalisation + linking:**
+2. **Normalise + link** (already done; frozen — see caveat above):
    ```
    python scripts/02_normalise_and_link.py
    ```
-   Read the printed Tier-0 coverage report and the blocking comparison
-   table — these are real, computed numbers about real data, worth reading
-   before moving on. Before trusting the procurement temporal-plausibility
-   comparison, spot-check that `Notice Published Date / Contract Created
-   Date` is actually ISO `YYYY-MM-DD` in the live file (see the `TODO` left
-   in the script).
-
-4. **Build the stratified sample:**
+3. **Sample for labelling** (already done):
    ```
    python scripts/03_sample_for_labelling.py
    ```
-   Writes `gold_standard/candidates_to_label.parquet`,
-   `candidate_scores.parquet`, and `labels_template.csv`.
-
-5. **Label ~300 pairs (2–4 hours, best split over a few sessions):**
+4. **Label** (330 real labels already collected):
    ```
    streamlit run src/registry_resolve/gold/label_app.py
    ```
-   Or label offline in Excel from `labels_template.csv` and append your
-   completed rows into `gold_standard/labels.csv` yourself (same columns:
-   `pair_id,label,confidence,note,labeller,labelled_at,seconds_spent`).
-   `label` must be `match`, `non_match`, or `unsure`. The app never shows
-   you the model's score — don't peek at `candidate_scores.parquet` while
-   labelling, it defeats the point.
-
-6. **Evaluate:**
+5. **Evaluate** (safe to re-run anytime — reads `labels.csv` + frozen scores):
    ```
    python src/registry_resolve/gold/evaluate.py
    ```
-   This is the first point at which any precision/recall number is real.
-   Even then: n≈300 gives roughly ±5–6pp Wilson CI width — the tool prints
-   that caveat itself, don't round it away in anything you write up.
-
-7. **Phase 2** (not started): build `entity_spine.parquet`, `METHODS.md`,
-   the Streamlit explorer, and the CV/LinkedIn positioning drafts (saved as
-   `DRAFT — NOT POSTED`, never sent). See the original plan for full scope.
+6. **Build the entity spine** (safe to re-run anytime — reads frozen
+   predictions, never re-invokes Splink):
+   ```
+   python scripts/04_build_entity_spine.py --review-band
+   ```
+7. **Explore it**:
+   ```
+   streamlit run src/registry_resolve/explore/app.py
+   ```
 
 ## Repo layout
 
@@ -177,15 +144,32 @@ docstring, found by actually running the model against installed
 src/registry_resolve/
   ingest/       cro.py, charities.py, procurement.py, manifest.py
   normalise/    names.py, addresses.py, suppliers.py
-  link/         deterministic.py, blocking.py, splink_model.py, cluster.py
+  link/         deterministic.py, blocking.py, splink_model.py, cluster.py, spine.py
   gold/         sample.py, label_app.py, evaluate.py
-scripts/        01_ingest.py, 02_normalise_and_link.py, 03_sample_for_labelling.py
-gold_standard/  labelling_guidelines.md (DRAFT), labels.csv (header-only)
-tests/          unit/ (139 tests), fixtures/ (synthetic, clearly marked)
-data/           raw/ interim/ out/  -- all empty, all gitignored
+  explore/      app.py                      -- read-only Streamlit explorer
+scripts/        01_ingest.py, 02_normalise_and_link.py,
+                03_sample_for_labelling.py, 04_build_entity_spine.py
+gold_standard/  labelling_guidelines.md (signed off), labels.csv (330 real rows)
+METHODS.md      full methodology + every real number, cited
+tests/          unit/ (222 tests), fixtures/ (synthetic, clearly marked)
+data/           raw/ interim/ out/  -- real data, gitignored
 ```
 
 ## Stack
 
 Python 3.11, `splink==4.0.16`, `duckdb==1.5.5`, pandas, pyarrow, streamlit,
 rapidfuzz, metaphone. See `pyproject.toml` for the full pinned list.
+
+## Licence
+
+Code: MIT (see `LICENSE`).
+
+Data: CRO Company Records, the Register of Charities, and public
+procurement award data are each published under **CC BY 4.0** by their
+respective sources (the Companies Registration Office, the Charities
+Regulatory Authority, and the Office of Government Procurement / eTenders)
+— see `data/raw/manifest.json` for exact retrieval dates and licence per
+source. `gold_standard/labels.csv` contains a 330-row sample of real
+normalised names and public register identifiers derived from that data,
+redistributed here under the same CC BY 4.0 terms; attribution is to the
+three sources above.
