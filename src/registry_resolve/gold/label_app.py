@@ -109,6 +109,19 @@ def validate_label_row(row: dict) -> list[str]:
     return errors
 
 
+_FORMULA_LEAD_CHARS = ("=", "+", "-", "@")
+
+
+def _defuse_csv_formula(value) -> object:
+    """Prefix a leading =/+/-/@ with a straight quote so labels.csv can't
+    turn into a live formula if opened in Excel (CSV formula injection) --
+    the ``note`` field is free text a labeller could paste anything into.
+    """
+    if isinstance(value, str) and value.startswith(_FORMULA_LEAD_CHARS):
+        return "'" + value
+    return value
+
+
 def append_label_row(row: dict, path=DEFAULT_LABELS_PATH) -> None:
     """Append one validated label row to labels.csv. Creates the file (with
     header) on first write. Never rewrites or reorders prior rows -- opens
@@ -122,7 +135,7 @@ def append_label_row(row: dict, path=DEFAULT_LABELS_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     file_exists = path.exists() and path.stat().st_size > 0
 
-    full_row = {col: row.get(col, "") for col in LABELS_COLUMNS}
+    full_row = {col: _defuse_csv_formula(row.get(col, "")) for col in LABELS_COLUMNS}
     with open(path, "a", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=LABELS_COLUMNS)
         if not file_exists:

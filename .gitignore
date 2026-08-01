@@ -35,3 +35,16 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Secrets
+.env
+.env.*
+
+# Agent / local tooling (not part of the shipped project)
+.claude/
+.tmp/
+
+# Local DBs and notebook checkpoints
+*.duckdb
+*.duckdb.wal
+.ipynb_checkpoints/

@@ -132,3 +132,27 @@ class TestAppendLabelRow:
         with pytest.raises(ValueError):
             append_label_row(bad_row, labels_path)
         assert not labels_path.exists()
+
+    def test_formula_leading_note_is_defused(self, tmp_path):
+        # CSV formula injection: a note starting with =/+/-/@ becomes a
+        # live formula if labels.csv is opened in Excel. Must be quoted.
+        labels_path = tmp_path / "labels.csv"
+        row = {
+            "pair_id": "pair_0001", "label": "match", "confidence": 3,
+            "note": "=HYPERLINK(\"http://evil\",\"click\")",
+            "labeller": "alex", "labelled_at": "t", "seconds_spent": 1,
+        }
+        append_label_row(row, labels_path)
+        df = pd.read_csv(labels_path)
+        assert df.iloc[0]["note"].startswith("'=")
+
+    def test_ordinary_note_untouched(self, tmp_path):
+        labels_path = tmp_path / "labels.csv"
+        row = {
+            "pair_id": "pair_0001", "label": "match", "confidence": 3,
+            "note": "different county, matched on name only",
+            "labeller": "alex", "labelled_at": "t", "seconds_spent": 1,
+        }
+        append_label_row(row, labels_path)
+        df = pd.read_csv(labels_path)
+        assert df.iloc[0]["note"] == "different county, matched on name only"
