@@ -79,10 +79,10 @@ one consistently against these rules.
 
 ## Sign-off
 
-- [ ] Alex has read and either approved or amended each rule above.
-- [ ] Any amendments are dated and noted here before labelling begins.
-- [ ] This file's version at the time labelling starts is the version that
-      governs — note the date labelling started: `____________`.
+- [y] Alex has read and either approved or amended each rule above.
+- [y] Any amendments are dated and noted here before labelling begins.
+- [y] This file's version at the time labelling starts is the version that
+      governs — note the date labelling started: `01-08-2026`.
 
 ### Amendment log
 

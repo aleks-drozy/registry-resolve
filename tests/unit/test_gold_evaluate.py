@@ -4,10 +4,13 @@ import pandas as pd
 import pytest
 
 from registry_resolve.gold.evaluate import (
+    cohens_kappa,
     compute_precision_recall_at_threshold,
+    describe_kappa,
     load_labels,
     main,
     pr_curve,
+    reliability_duplicate_pairs,
     wilson_ci,
 )
 
@@ -88,6 +91,96 @@ class TestPrCurve:
         assert list(curve["threshold"]) == [0.3, 0.5, 0.7]
 
 
+class TestReliabilityDuplicatePairs:
+    def test_joins_original_and_duplicate_labels(self):
+        labels = pd.DataFrame(
+            {
+                "pair_id": ["pair_0001", "pair_0002", "pair_0003", "pair_0004"],
+                "label": ["match", "match", "non_match", "unsure"],
+            }
+        )
+        scores = pd.DataFrame(
+            {
+                "pair_id": ["pair_0001", "pair_0002", "pair_0003", "pair_0004"],
+                "reliability_duplicate_of": [None, "pair_0001", None, "pair_0003"],
+            }
+        )
+        pairs = reliability_duplicate_pairs(labels, scores)
+        assert len(pairs) == 2
+        assert set(pairs["duplicate_pair_id"]) == {"pair_0002", "pair_0004"}
+        row = pairs[pairs["duplicate_pair_id"] == "pair_0002"].iloc[0]
+        assert row["original_label"] == "match"
+        assert row["duplicate_label"] == "match"
+
+    def test_missing_reliability_column_returns_empty_frame(self):
+        labels = pd.DataFrame({"pair_id": ["pair_0001"], "label": ["match"]})
+        scores = pd.DataFrame({"pair_id": ["pair_0001"]})
+        pairs = reliability_duplicate_pairs(labels, scores)
+        assert len(pairs) == 0
+        assert list(pairs.columns) == [
+            "original_pair_id",
+            "duplicate_pair_id",
+            "original_label",
+            "duplicate_label",
+        ]
+
+    def test_duplicate_still_unlabelled_is_excluded_not_crashed(self):
+        # Planted duplicate exists in the sample but hasn't been reached in
+        # the labelling queue yet -- must not fabricate a pairing for it.
+        labels = pd.DataFrame({"pair_id": ["pair_0001"], "label": ["match"]})
+        scores = pd.DataFrame(
+            {
+                "pair_id": ["pair_0001", "pair_0002"],
+                "reliability_duplicate_of": [None, "pair_0001"],
+            }
+        )
+        pairs = reliability_duplicate_pairs(labels, scores)
+        assert len(pairs) == 0
+
+
+class TestCohensKappa:
+    def test_perfect_agreement_gives_kappa_one(self):
+        pairs = pd.DataFrame(
+            {
+                "original_label": ["match", "non_match", "non_match", "unsure"],
+                "duplicate_label": ["match", "non_match", "non_match", "unsure"],
+            }
+        )
+        result = cohens_kappa(pairs)
+        assert result["po"] == pytest.approx(1.0)
+        assert result["kappa"] == pytest.approx(1.0)
+
+    def test_no_pairs_returns_nan_not_crash(self):
+        pairs = pd.DataFrame(columns=["original_label", "duplicate_label"])
+        result = cohens_kappa(pairs)
+        assert result["n_pairs"] == 0
+        assert result["kappa"] != result["kappa"]  # NaN
+
+    def test_disagreement_lowers_kappa_below_full_agreement(self):
+        pairs = pd.DataFrame(
+            {
+                "original_label": ["match", "non_match", "non_match", "non_match"],
+                "duplicate_label": ["non_match", "non_match", "non_match", "non_match"],
+            }
+        )
+        result = cohens_kappa(pairs)
+        assert result["po"] == pytest.approx(0.75)
+        assert result["kappa"] < 1.0
+
+
+class TestDescribeKappa:
+    def test_bands_ordered_correctly(self):
+        assert describe_kappa(0.95) == "trustworthy"
+        assert describe_kappa(0.80) == "trustworthy"
+        assert describe_kappa(0.79) == "borderline -- re-check disagreements before citing this"
+        assert describe_kappa(0.60) == "borderline -- re-check disagreements before citing this"
+        assert describe_kappa(0.59) == "not trustworthy -- do not cite precision/recall from this sample yet"
+        assert describe_kappa(-0.2) == "not trustworthy -- do not cite precision/recall from this sample yet"
+
+    def test_nan_reported_as_undefined(self):
+        assert "undefined" in describe_kappa(float("nan"))
+
+
 class TestMainExitsCleanlyWithNoLabels:
     def test_main_reports_zero_labels_and_exits_0(self, tmp_path, capsys):
         empty_labels_path = tmp_path / "labels.csv"
@@ -129,3 +222,75 @@ class TestMainExitsCleanlyWithNoLabels:
         captured = capsys.readouterr()
         assert exit_code == 0
         assert "under-claim precision" in captured.out  # n_decided=9 < 300 warning
+
+
+class TestMainReliabilitySection:
+    def _write(self, tmp_path, labels_df, scores_df):
+        labels_path = tmp_path / "labels.csv"
+        scores_path = tmp_path / "scores.parquet"
+        labels_df.to_csv(labels_path, index=False)
+        scores_df.to_parquet(scores_path, index=False)
+        return labels_path, scores_path
+
+    def test_prints_agreement_and_kappa_when_duplicates_present(self, tmp_path, capsys):
+        labels_df = pd.DataFrame(
+            {
+                "pair_id": ["pair_0001", "pair_0002", "pair_0003", "pair_0004"],
+                "label": ["match", "match", "non_match", "match"],
+                "confidence": [3, 3, 3, 2],
+                "note": ["", "", "", ""],
+                "labeller": ["alex"] * 4,
+                "labelled_at": ["t"] * 4,
+                "seconds_spent": [1, 1, 1, 1],
+            }
+        )
+        scores_df = pd.DataFrame(
+            {
+                "pair_id": ["pair_0001", "pair_0002", "pair_0003", "pair_0004"],
+                "stratum": ["A", "A", "B", "B"],
+                "sample_weight": [1.0, 1.0, 1.0, 1.0],
+                "match_probability": [0.9, 0.9, 0.2, 0.2],
+                # pair_0002 re-asks pair_0001 (agree); pair_0004 re-asks
+                # pair_0003 (disagree: non_match vs match).
+                "reliability_duplicate_of": [None, "pair_0001", None, "pair_0003"],
+            }
+        )
+        labels_path, scores_path = self._write(tmp_path, labels_df, scores_df)
+
+        exit_code = main(["--labels", str(labels_path), "--scores", str(scores_path)])
+        captured = capsys.readouterr()
+
+        assert exit_code == 0
+        assert "Reliability check (2 planted re-ask pairs)" in captured.out
+        assert "1/2 agree (50.0%)" in captured.out
+        assert "kappa" in captured.out.lower()
+        assert "Disagreements" in captured.out
+        assert "pair_0003" in captured.out and "pair_0004" in captured.out
+
+    def test_missing_reliability_column_reports_none_found_not_crash(self, tmp_path, capsys):
+        labels_df = pd.DataFrame(
+            {
+                "pair_id": ["pair_0001"],
+                "label": ["match"],
+                "confidence": [3],
+                "note": [""],
+                "labeller": ["alex"],
+                "labelled_at": ["t"],
+                "seconds_spent": [1],
+            }
+        )
+        scores_df = pd.DataFrame(
+            {
+                "pair_id": ["pair_0001"],
+                "stratum": ["A"],
+                "sample_weight": [1.0],
+                "match_probability": [0.9],
+            }
+        )
+        labels_path, scores_path = self._write(tmp_path, labels_df, scores_df)
+
+        exit_code = main(["--labels", str(labels_path), "--scores", str(scores_path)])
+        captured = capsys.readouterr()
+
+        assert exit_code == 0
+        assert "no usable planted duplicate pairs" in captured.out.lower()
