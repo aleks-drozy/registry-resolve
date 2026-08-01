@@ -283,15 +283,34 @@ def main() -> int:
 
     procurement_for_link = procurement_df.reset_index(drop=True).copy()
     procurement_for_link["unique_id"] = procurement_for_link.index.astype(str)
-    # TODO before relying on the temporal-plausibility comparison for real:
-    # confirm "Notice Published Date / Contract Created Date" is already
-    # ISO 'YYYY-MM-DD' in the live file. splink_model.py's custom comparison
-    # does a lexicographic string comparison and silently gives wrong
-    # answers on a non-ISO format (e.g. DD/MM/YYYY) -- verify on a sample of
-    # the live column before trusting this comparison's output.
-    procurement_for_link["award_date"] = procurement_for_link[
-        "Notice Published Date / Contract Created Date"
-    ].astype("string")
+    # Confirmed 2026-08-01 (the TODO this replaces): the live column is
+    # "DD/MM/YYYY" (e.g. "31/03/2026"), NOT ISO -- verified directly against
+    # the real downloaded data. splink_model.py's temporal-plausibility
+    # comparison does a lexicographic string comparison, which only gives
+    # correct chronological ordering for ISO 'YYYY-MM-DD' strings; comparing
+    # "DD/MM/YYYY" text lexicographically is close to meaningless (e.g.
+    # "31/03/2026" sorts after "01/01/2010" only because '3' > '0' as the
+    # first character, nothing to do with which date is actually later).
+    # Parse explicitly with dayfirst=True (matching the confirmed format,
+    # not pandas' format-guessing heuristic) and reformat to ISO so the
+    # existing lexicographic comparison in splink_model.py becomes correct
+    # without needing to change the comparison SQL itself.
+    award_date_parsed = pd.to_datetime(
+        procurement_for_link["Notice Published Date / Contract Created Date"],
+        format="%d/%m/%Y",
+        errors="coerce",
+    )
+    unparseable = (
+        procurement_for_link["Notice Published Date / Contract Created Date"].notna()
+        & award_date_parsed.isna()
+    ).sum()
+    if unparseable:
+        print(
+            f"[normalise] WARNING: {unparseable} procurement award date(s) did not "
+            "match the expected DD/MM/YYYY format and became null -- the source "
+            "format may have changed, investigate rather than ignore."
+        )
+    procurement_for_link["award_date"] = award_date_parsed.dt.strftime("%Y-%m-%d").astype("string")
     procurement_for_link["company_reg_date"] = pd.array([None] * len(procurement_for_link), dtype="string")
     procurement_for_link["comp_dissolved_date"] = pd.array([None] * len(procurement_for_link), dtype="string")
     procurement_for_link = procurement_for_link[splink2_columns]
