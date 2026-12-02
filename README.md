@@ -1,5 +1,7 @@
 # registry-resolve
 
+**How it was built:** Designed and directed by Aleksandrs Drozdovs, built with Claude Code. Tests decide when it is done.
+
 Entity resolution across three Irish open-data registers: **CRO Company
 Records**, the **Register of Charities**, and **public procurement contract
 awards**. Deterministic ID/name joins first, Splink probabilistic matching
