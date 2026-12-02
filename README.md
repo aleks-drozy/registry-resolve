@@ -1,6 +1,6 @@
 # registry-resolve
 
-**How it was built:** Designed and directed by Aleksandrs Drozdovs, built with Claude Code. Tests decide when it is done.
+**How it was built:** Directed by Aleksandrs Drozdovs. Designed and built with Claude Code. Tests decide when it is done.
 
 Entity resolution across three Irish open-data registers: **CRO Company
 Records**, the **Register of Charities**, and **public procurement contract
